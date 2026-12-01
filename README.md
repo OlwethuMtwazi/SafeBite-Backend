@@ -6,13 +6,16 @@
 
 SafeBite is a smart mobile application designed specifically for **Android users** in South African communities to monitor food expiration dates, reduce household food waste, track pantry inventory via barcode scanning, and flag counterfeit or unsafe food products.
 
-## 👥 Group Details (DM Group 2)
-* **Olwethu Mtwazi** (230036937)
-* **Sylvia Mahlangu** (222954396)
-* **Ricardo Mukwevho** (222567023)
-* **Kelly Nolte** (218275358)
-* **Somila Ndoboza** (231157592)
-* **Supervisor:** Miss Dakalo Mathivha
+---
+## 📱 Mobile App Installation (Android APK)
+
+If you'd like to test-drive the SafeBite mobile app on your Android device without setting up a local build environment, you can download the pre-compiled release:
+
+1. Head over to the **[Releases](../../releases)** tab on the right side of this repository.
+2. Download the latest **`SafeBite-v1.0.0.apk`** binary file.
+3. Install the APK on your Android device (you may need to enable "Install from unknown sources" in your device settings).
+4. Launch the app and log in or sign up to explore the smart pantry and barcode scanning features!
+
 
 ---
 
