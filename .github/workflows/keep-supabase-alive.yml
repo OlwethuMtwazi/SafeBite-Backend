@@ -1,0 +1,16 @@
+name: Keep Supabase Alive
+
+on:
+  schedule:
+    - cron: '0 8 */3 * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Supabase REST API
+        run: |
+          curl -i -s -f \
+            -H "apikey: ${{ secrets.SUPABASE_ANON_KEY }}" \
+            "https://eenjfjjanblhdrqtwfab.supabase.co/rest/v1/"
