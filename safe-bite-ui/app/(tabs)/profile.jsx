@@ -2,7 +2,7 @@
 Student Number: 230036937
  Profile Screen*/
 
- import React, { useState, useEffect } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
   View,
   Text,
@@ -18,11 +18,10 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import { supabase } from '../../src/services/supabaseClient';
 import { getCurrentUser, setCurrentUser } from '../../src/services/session';
 
-// Change this to your real support address
 const SUPPORT_EMAIL = 'support@safebite.com';
 
 const HELP_ITEMS = [
@@ -44,7 +43,6 @@ const HELP_ITEMS = [
   },
 ];
 
-// Defined outside the screen so typing in inputs doesn't remount it
 const SheetModal = ({ visible, title, onClose, children }) => (
   <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
     <KeyboardAvoidingView
@@ -64,11 +62,11 @@ const SheetModal = ({ visible, title, onClose, children }) => (
   </Modal>
 );
 
-const toProfile = (u) => ({
+const toProfile = (u, liveCount = null) => ({
   fullName: u.first_name || u.email?.split('@')[0] || 'User',
   email: u.email,
   phoneNumber: u.phone_number || 'N/A',
-  itemsTracked: u.items_tracked ?? 0,
+  itemsTracked: liveCount ?? u.items_tracked ?? 0,
   itemsSaved: u.items_saved ?? 0,
 });
 
@@ -83,15 +81,45 @@ const GUEST = {
 const ProfileScreen = () => {
   const router = useRouter();
   const [user, setUser] = useState(null);
-  const [activeModal, setActiveModal] = useState(null); // 'edit' | 'privacy' | 'help' | null
+  const [activeModal, setActiveModal] = useState(null);
   const [editName, setEditName] = useState('');
   const [editPhone, setEditPhone] = useState('');
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    const current = getCurrentUser();
-    setUser(current ? toProfile(current) : GUEST);
-  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+
+      const syncProfile = async () => {
+        const current = getCurrentUser();
+        if (!current) {
+          if (active) setUser(GUEST);
+          return;
+        }
+
+        if (active) setUser(toProfile(current));
+
+        try {
+          const { data, error } = await supabase
+            .from('pantry')
+            .select('pantry_id')
+            .eq('user_id', current.user_id);
+
+          if (error) throw error;
+          if (active) {
+            setUser(toProfile(current, (data || []).length));
+          }
+        } catch (err) {
+          console.error('Error syncing profile pantry count:', err.message);
+        }
+      };
+
+      syncProfile();
+      return () => {
+        active = false;
+      };
+    }, [])
+  );
 
   const openEdit = () => {
     const current = getCurrentUser();
@@ -129,7 +157,7 @@ const ProfileScreen = () => {
 
       const updated = { ...current, ...updates };
       setCurrentUser(updated);
-      setUser(toProfile(updated));
+      setUser((prev) => toProfile(updated, prev?.itemsTracked ?? null));
       setActiveModal(null);
     } catch (err) {
       Alert.alert('Error', err.message || 'Could not save your changes');
@@ -153,7 +181,6 @@ const ProfileScreen = () => {
 
   return (
     <View style={styles.container}>
-      {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity>
           <MaterialCommunityIcons name="menu" size={28} color="white" />
@@ -163,7 +190,6 @@ const ProfileScreen = () => {
       </View>
 
       <ScrollView style={styles.content}>
-        {/* Avatar + name */}
         <View style={styles.profileHeader}>
           <View style={styles.avatarCircle}>
             <MaterialCommunityIcons name="account" size={48} color="#4CAF50" />
@@ -172,7 +198,6 @@ const ProfileScreen = () => {
           <Text style={styles.email}>{user?.email}</Text>
         </View>
 
-        {/* Stats row */}
         <View style={styles.statsRow}>
           <View style={styles.statCard}>
             <Text style={styles.statNumber}>{user?.itemsTracked ?? 0}</Text>
@@ -184,13 +209,11 @@ const ProfileScreen = () => {
           </View>
         </View>
 
-        {/* Contact info card */}
         <View style={styles.infoCard}>
           <Text style={styles.infoLabel}>Phone number</Text>
           <Text style={styles.infoValue}>{user?.phoneNumber || 'N/A'}</Text>
         </View>
 
-        {/* Menu list */}
         <View style={styles.menuCard}>
           {menuItems.map((item, index) => (
             <TouchableOpacity
@@ -210,14 +233,12 @@ const ProfileScreen = () => {
           ))}
         </View>
 
-        {/* Logout */}
         <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
           <MaterialCommunityIcons name="logout" size={20} color="#F44336" />
           <Text style={styles.logoutText}>Log Out</Text>
         </TouchableOpacity>
       </ScrollView>
 
-      {/* Edit Profile */}
       <SheetModal
         visible={activeModal === 'edit'}
         title="Edit Profile"
@@ -256,7 +277,6 @@ const ProfileScreen = () => {
         </TouchableOpacity>
       </SheetModal>
 
-      {/* Privacy & Safety */}
       <SheetModal
         visible={activeModal === 'privacy'}
         title="Privacy & Safety"
@@ -289,7 +309,6 @@ const ProfileScreen = () => {
         </Text>
       </SheetModal>
 
-      {/* Help & Support */}
       <SheetModal
         visible={activeModal === 'help'}
         title="Help & Support"
@@ -314,10 +333,7 @@ const ProfileScreen = () => {
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#F5F5F5',
-  },
+  container: { flex: 1, backgroundColor: '#F5F5F5' },
   header: {
     backgroundColor: '#333',
     paddingTop: 16,
@@ -327,19 +343,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  headerTitle: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: 'white',
-  },
-  content: {
-    flex: 1,
-    padding: 16,
-  },
-  profileHeader: {
-    alignItems: 'center',
-    marginBottom: 20,
-  },
+  headerTitle: { fontSize: 20, fontWeight: 'bold', color: 'white' },
+  content: { flex: 1, padding: 16 },
+  profileHeader: { alignItems: 'center', marginBottom: 20 },
   avatarCircle: {
     width: 88,
     height: 88,
@@ -349,21 +355,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: 12,
   },
-  name: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#333',
-  },
-  email: {
-    fontSize: 13,
-    color: '#999',
-    marginTop: 2,
-  },
-  statsRow: {
-    flexDirection: 'row',
-    gap: 12,
-    marginBottom: 16,
-  },
+  name: { fontSize: 20, fontWeight: 'bold', color: '#333' },
+  email: { fontSize: 13, color: '#999', marginTop: 2 },
+  statsRow: { flexDirection: 'row', gap: 12, marginBottom: 16 },
   statCard: {
     flex: 1,
     backgroundColor: 'white',
@@ -371,38 +365,12 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
     alignItems: 'center',
   },
-  statNumber: {
-    fontSize: 22,
-    fontWeight: 'bold',
-    color: '#4CAF50',
-  },
-  statLabel: {
-    fontSize: 12,
-    color: '#999',
-    marginTop: 4,
-  },
-  infoCard: {
-    backgroundColor: 'white',
-    borderRadius: 12,
-    padding: 16,
-    marginBottom: 16,
-  },
-  infoLabel: {
-    fontSize: 12,
-    color: '#999',
-    marginBottom: 4,
-  },
-  infoValue: {
-    fontSize: 15,
-    color: '#333',
-    fontWeight: '500',
-  },
-  menuCard: {
-    backgroundColor: 'white',
-    borderRadius: 12,
-    marginBottom: 20,
-    overflow: 'hidden',
-  },
+  statNumber: { fontSize: 22, fontWeight: 'bold', color: '#4CAF50' },
+  statLabel: { fontSize: 12, color: '#999', marginTop: 4 },
+  infoCard: { backgroundColor: 'white', borderRadius: 12, padding: 16, marginBottom: 16 },
+  infoLabel: { fontSize: 12, color: '#999', marginBottom: 4 },
+  infoValue: { fontSize: 15, color: '#333', fontWeight: '500' },
+  menuCard: { backgroundColor: 'white', borderRadius: 12, marginBottom: 20, overflow: 'hidden' },
   menuItem: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -412,18 +380,9 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#F0F0F0',
   },
-  menuItemLast: {
-    borderBottomWidth: 0,
-  },
-  menuItemLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  menuItemText: {
-    fontSize: 15,
-    color: '#333',
-  },
+  menuItemLast: { borderBottomWidth: 0 },
+  menuItemLeft: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  menuItemText: { fontSize: 15, color: '#333' },
   logoutButton: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -432,18 +391,8 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     marginBottom: 30,
   },
-  logoutText: {
-    color: '#F44336',
-    fontWeight: 'bold',
-    fontSize: 15,
-  },
-
-  // Modal sheets
-  modalBackdrop: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    backgroundColor: 'rgba(0,0,0,0.45)',
-  },
+  logoutText: { color: '#F44336', fontWeight: 'bold', fontSize: 15 },
+  modalBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.45)' },
   modalSheet: {
     backgroundColor: 'white',
     borderTopLeftRadius: 24,
@@ -457,18 +406,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 12,
   },
-  modalTitle: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#111',
-  },
-  fieldLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#333',
-    marginTop: 12,
-    marginBottom: 6,
-  },
+  modalTitle: { fontSize: 20, fontWeight: 'bold', color: '#111' },
+  fieldLabel: { fontSize: 13, fontWeight: '600', color: '#333', marginTop: 12, marginBottom: 6 },
   input: {
     borderWidth: 1,
     borderColor: '#ddd',
@@ -478,10 +417,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     backgroundColor: '#f9f9f9',
   },
-  readOnlyValue: {
-    fontSize: 14,
-    color: '#888',
-  },
+  readOnlyValue: { fontSize: 14, color: '#888' },
   saveButton: {
     backgroundColor: '#0c7a43',
     borderRadius: 8,
@@ -490,32 +426,11 @@ const styles = StyleSheet.create({
     marginTop: 24,
     marginBottom: 12,
   },
-  saveButtonText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: 'bold',
-  },
-  sectionTitle: {
-    fontSize: 15,
-    fontWeight: 'bold',
-    color: '#333',
-    marginTop: 14,
-    marginBottom: 4,
-  },
-  bodyText: {
-    fontSize: 14,
-    lineHeight: 20,
-    color: '#555',
-  },
-  faqItem: {
-    marginBottom: 14,
-  },
-  faqQuestion: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#222',
-    marginBottom: 4,
-  },
+  saveButtonText: { color: '#fff', fontSize: 16, fontWeight: 'bold' },
+  sectionTitle: { fontSize: 15, fontWeight: 'bold', color: '#333', marginTop: 14, marginBottom: 4 },
+  bodyText: { fontSize: 14, lineHeight: 20, color: '#555' },
+  faqItem: { marginBottom: 14 },
+  faqQuestion: { fontSize: 15, fontWeight: '600', color: '#222', marginBottom: 4 },
 });
 
 export default ProfileScreen;
