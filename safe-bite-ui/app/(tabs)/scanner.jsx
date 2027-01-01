@@ -2,7 +2,7 @@
 Student Number: 230036937
  Scanner Screen*/
 
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   StyleSheet,
   Text,
@@ -14,13 +14,13 @@ import {
   ActivityIndicator,
   Alert,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../../src/services/supabaseClient';
 
 const OFF_URL = 'https://world.openfoodfacts.org/api/v2/product';
 
-// Looks a barcode up on Open Food Facts (free, community-built database).
 const lookupOpenFoodFacts = async (barcode) => {
   const response = await fetch(
     `${OFF_URL}/${barcode}.json?fields=product_name,generic_name,brands,ingredients_text,image_front_url,image_url`,
@@ -46,19 +46,43 @@ const lookupOpenFoodFacts = async (barcode) => {
 
 export default function Scanner() {
   const router = useRouter();
+  const cameraRef = useRef(null);
+
   const [manualCode, setManualCode] = useState('');
   const [loading, setLoading] = useState(false);
+  const [capturing, setCapturing] = useState(false);
   const [permission, requestPermission] = useCameraPermissions();
   const [scanned, setScanned] = useState(false);
+  const [statusMessage, setStatusMessage] = useState('Align barcode within the frame');
 
-  // Process and lookup code (used by both camera scan and manual search)
+  // Reset scan state when coming back to this tab
+  useFocusEffect(
+    useCallback(() => {
+      setScanned(false);
+      setStatusMessage('Align barcode within the frame');
+    }, [])
+  );
+
+  // Give the user a helpful nudge if auto-scan hasn't picked up a curved/glare barcode
+  useEffect(() => {
+    if (!permission?.granted || scanned || loading || capturing) return;
+
+    const timer = setTimeout(() => {
+      setStatusMessage(
+        'Struggling to read? Flatten the label, tap Capture, or type the code below.'
+      );
+    }, 4000);
+
+    return () => clearTimeout(timer);
+  }, [permission?.granted, scanned, loading, capturing]);
+
   const processBarcode = async (barcodeToProcess) => {
     const barcode = barcodeToProcess.trim();
     if (!barcode) return;
 
     setLoading(true);
+    setStatusMessage('Looking up product...');
     try {
-      // 1. Check our own table first
       const { data: existing, error } = await supabase
         .from('food_product')
         .select('*')
@@ -69,12 +93,12 @@ export default function Scanner() {
 
       let food = existing;
 
-      // 2. Not in our table, so try Open Food Facts
       if (!food) {
         let found = null;
         try {
           found = await lookupOpenFoodFacts(barcode);
-        } catch (netErr) {
+        } catch {
+          setStatusMessage('Offline — couldn’t reach product database.');
           Alert.alert(
             'No connection',
             "Couldn't reach the online product database. Check your connection and try again."
@@ -85,6 +109,7 @@ export default function Scanner() {
         }
 
         if (!found) {
+          setStatusMessage('Barcode not in database — try manual entry or report it.');
           Alert.alert(
             'Not found',
             "We couldn't find that barcode in SafeBite or the online database yet."
@@ -94,7 +119,6 @@ export default function Scanner() {
           return;
         }
 
-        // 3. Save it so the next scan finds it instantly
         const { data: saved, error: saveErr } = await supabase
           .from('food_product')
           .insert([found])
@@ -102,6 +126,7 @@ export default function Scanner() {
           .single();
 
         if (saveErr) {
+          setStatusMessage('Found product, but saving failed.');
           Alert.alert('Found it, but could not save it', saveErr.message);
           setLoading(false);
           setScanned(false);
@@ -111,12 +136,12 @@ export default function Scanner() {
         food = saved;
       }
 
-      // Route to product details screen
       router.push({
         pathname: '/product',
         params: { food: JSON.stringify(food) },
       });
     } catch (err) {
+      setStatusMessage('Lookup failed — try again.');
       Alert.alert('Error', err.message || 'Could not look up that product');
       setScanned(false);
     } finally {
@@ -132,11 +157,45 @@ export default function Scanner() {
     processBarcode(manualCode);
   };
 
-  // Triggered automatically when physical camera detects a barcode
   const handleBarCodeScanned = ({ data }) => {
-    if (scanned || loading) return;
+    if (scanned || loading || capturing) return;
     setScanned(true);
     processBarcode(data);
+  };
+
+  // Manual capture button: confirms the camera attempt and gives clear feedback
+  const handleManualCapture = async () => {
+    if (loading || capturing) return;
+
+    if (scanned) {
+      setScanned(false);
+      setStatusMessage('Retrying scan — hold steady over the barcode.');
+      return;
+    }
+
+    if (!cameraRef.current) return;
+
+    setCapturing(true);
+    setStatusMessage('Checking frame for barcode...');
+    try {
+      await cameraRef.current.takePictureAsync({ quality: 0.3, skipProcessing: true });
+
+      // If onBarcodeScanned didn't fire during capture, surface clear feedback
+      if (!scanned) {
+        setStatusMessage(
+          'No barcode detected (common on curved cans/bottles). Try another angle or type it below.'
+        );
+        Alert.alert(
+          'Barcode not detected',
+          "Auto-scan couldn't read a barcode in that shot. Try flattening the packaging, adjusting distance, or entering the numbers manually."
+        );
+      }
+    } catch {
+      setStatusMessage('Couldn’t capture frame — try manual entry below.');
+      Alert.alert('Capture failed', 'Unable to capture from camera. Try typing the barcode.');
+    } finally {
+      setCapturing(false);
+    }
   };
 
   return (
@@ -146,9 +205,9 @@ export default function Scanner() {
       <Text style={styles.headerTitle}>Scan barcode</Text>
 
       <View style={styles.scannerFrame}>
-        {/* Render live camera view if permission is granted */}
         {permission && permission.granted ? (
           <CameraView
+            ref={cameraRef}
             style={StyleSheet.absoluteFillObject}
             facing="back"
             onBarcodeScanned={scanned ? undefined : handleBarCodeScanned}
@@ -163,7 +222,6 @@ export default function Scanner() {
             </View>
           </CameraView>
         ) : (
-          /* Fallback view if camera permission is not yet granted */
           <View style={[styles.gridContainer, styles.permissionBox]}>
             <Text style={styles.permText}>Camera access required for live scanning</Text>
             <TouchableOpacity style={styles.permBtn} onPress={requestPermission}>
@@ -173,7 +231,27 @@ export default function Scanner() {
         )}
       </View>
 
-      <Text style={styles.subText}>Align barcode within the frame</Text>
+      <Text style={styles.subText}>{statusMessage}</Text>
+
+      {permission?.granted && (
+        <TouchableOpacity
+          style={[styles.captureBtn, (loading || capturing) && { opacity: 0.7 }]}
+          onPress={handleManualCapture}
+          disabled={loading || capturing}
+          activeOpacity={0.85}
+        >
+          {capturing ? (
+            <ActivityIndicator color="#fff" size="small" />
+          ) : (
+            <>
+              <Ionicons name="camera-outline" size={18} color="#fff" />
+              <Text style={styles.captureBtnText}>
+                {scanned ? 'Scan again' : 'Capture / Check barcode'}
+              </Text>
+            </>
+          )}
+        </TouchableOpacity>
+      )}
 
       <View style={styles.manualCard}>
         <Text style={styles.manualLabel}>Or enter manually</Text>
@@ -216,7 +294,7 @@ const styles = StyleSheet.create({
   },
   scannerFrame: {
     width: '85%',
-    height: '45%',
+    height: '42%',
     justifyContent: 'center',
     alignItems: 'center',
     overflow: 'hidden',
@@ -263,9 +341,27 @@ const styles = StyleSheet.create({
   },
   subText: {
     color: '#ffffff',
+    fontSize: 13,
+    textAlign: 'center',
+    paddingHorizontal: 24,
+    marginBottom: 6,
+  },
+  captureBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#1f2937',
+    borderWidth: 1,
+    borderColor: '#4b5563',
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 999,
+    marginBottom: 8,
+  },
+  captureBtnText: {
+    color: '#ffffff',
+    fontWeight: '600',
     fontSize: 14,
-    fontWeight: '400',
-    marginBottom: 10,
   },
   manualCard: {
     backgroundColor: '#f2f2f2',
