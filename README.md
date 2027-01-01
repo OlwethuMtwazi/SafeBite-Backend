@@ -14,14 +14,21 @@ If you'd like to test-drive the SafeBite mobile app on your Android device witho
 1. Head over to the **[Releases](../../releases)** tab on the right side of this repository.
 2. Download the latest **`SafeBite-v1.0.0.apk`** binary file.
 3. Install the APK on your Android device (you may need to enable "Install from unknown sources" in your device settings).
-4. Launch the app and log in or sign up to explore the smart pantry and barcode scanning features!
+4. Launch the app and either sign up or tap **Try Demo Account** to explore a preloaded pantry instantly.
 
+### Demo Account (For Recruiters & Reviewers)
+Want to see SafeBite populated with safe, expiring-soon, and expired items right away?
+- **One-tap login:** Tap **Try Demo Account** on the login screen.
+- **Email:** `demo@safebite.app`
+- **Password:** `SafeBiteDemo2027!`
+
+*(Note: This is a shared demo account, so items may occasionally change if multiple people test it at once. You are also free to create your own account to test from scratch.)*
 
 ---
 
 ## 🛠️ Tech Stack
-* **Frontend:** React Native, Expo (SDK 54), Expo Router, Vector Icons.
-* **Backend & Database:** Supabase (PostgreSQL relational database).
-* **External API Integration:** Open Food Facts API for barcode metadata retrieval.
-* **Target Platform:** Dedicated **Android Application** (built and deployed via EAS Build preview APKs).
+- **Frontend:** React Native, Expo (SDK 54), Expo Router, Vector Icons.
+- **Backend & Database:** Supabase (PostgreSQL relational database).
+- **External API Integration:** Open Food Facts API for barcode metadata retrieval.
+- **Target Platform:** Dedicated **Android Application** (built and deployed via EAS Build preview APKs).
 
